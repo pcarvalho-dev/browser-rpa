@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Browser RPA</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: #1a1d2e;
+      border-bottom: 1px solid #2d3148;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    header h1 { font-size: 1.1rem; font-weight: 600; color: #34d399; }
+
+    .badge {
+      font-size: 0.7rem; padding: 2px 8px; border-radius: 20px;
+      font-weight: 600; letter-spacing: 0.5px;
+    }
+    .badge-idle    { background: #1e293b; color: #64748b; }
+    .badge-running { background: #1e3a2a; color: #4ade80; }
+    .badge-paused  { background: #3a2e1e; color: #fbbf24; }
+    .badge-done    { background: #1e2a3a; color: #60a5fa; }
+    .badge-error   { background: #3a1e1e; color: #f87171; }
+    .badge-stopped { background: #1e293b; color: #94a3b8; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Preview do browser ── */
+    .preview-panel {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #2d3148;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 8px 16px;
+      font-size: 0.75rem;
+      color: #64748b;
+      border-bottom: 1px solid #2d3148;
+      background: #131520;
+    }
+
+    .preview-body {
+      flex: 1;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #080a10;
+      position: relative;
+    }
+
+    #screenshot {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 4px;
+    }
+
+    #snapshot-view {
+      display: none;
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      padding: 16px;
+      font-family: monospace;
+      font-size: 0.72rem;
+      line-height: 1.6;
+      color: #64748b;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    #snapshot-view::-webkit-scrollbar { width: 4px; }
+    #snapshot-view::-webkit-scrollbar-thumb { background: #2d3148; border-radius: 4px; }
+
+    .no-preview {
+      color: #2d3148;
+      font-size: 0.9rem;
+      text-align: center;
+      padding: 20px;
+    }
+
+    .thinking-overlay {
+      position: absolute; inset: 0;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(8,10,16,0.55);
+      backdrop-filter: blur(2px);
+    }
+    .thinking-overlay.visible { display: flex; }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid #2d3148; border-top-color: #34d399;
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Painel lateral ── */
+    .side-panel {
+      display: flex; flex-direction: column;
+      background: #131520; overflow: hidden;
+    }
+
+    .controls {
+      padding: 16px;
+      border-bottom: 1px solid #2d3148;
+      flex-shrink: 0;
+    }
+
+    .controls label {
+      display: block; font-size: 0.75rem;
+      color: #94a3b8; margin-bottom: 6px; font-weight: 500;
+    }
+
+    textarea {
+      width: 100%; background: #0f1117;
+      border: 1px solid #2d3148; border-radius: 8px;
+      color: #e2e8f0; font-size: 0.85rem;
+      padding: 10px 12px; resize: vertical;
+      min-height: 100px; font-family: inherit;
+    }
+    textarea:focus { outline: none; border-color: #34d399; }
+
+    .btn-group { display: flex; gap: 8px; margin-top: 12px; }
+
+    button {
+      flex: 1; padding: 9px 12px; border: none; border-radius: 8px;
+      font-size: 0.82rem; font-weight: 600; cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    #btn-start { background: #059669; color: #fff; }
+    #btn-start:hover:not(:disabled) { background: #34d399; color: #0f1117; }
+    #btn-pause { background: #1e293b; color: #fbbf24; border: 1px solid #2d3148; }
+    #btn-pause:hover:not(:disabled) { background: #2d3148; }
+    #btn-stop  { background: #1e293b; color: #f87171; border: 1px solid #2d3148; }
+    #btn-stop:hover:not(:disabled)  { background: #2d3148; }
+
+    .log-header {
+      padding: 10px 16px; font-size: 0.75rem; color: #64748b;
+      border-bottom: 1px solid #2d3148;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-shrink: 0;
+    }
+    .log-clear {
+      font-size: 0.7rem; color: #475569; cursor: pointer;
+      padding: 2px 6px; border-radius: 4px;
+      background: none; border: none; flex: 0;
+    }
+    .log-clear:hover { color: #94a3b8; background: #1e293b; }
+
+    #log {
+      flex: 1; overflow-y: auto;
+      padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+
+    .log-entry {
+      font-size: 0.78rem; padding: 7px 10px;
+      border-radius: 6px; border-left: 3px solid transparent;
+      line-height: 1.5; word-break: break-word;
+    }
+    .log-status  { background: #1a1d2e; border-color: #34d399; color: #6ee7b7; }
+    .log-tool    { background: #0f1a14; border-color: #059669; color: #6ee7b7; font-family: monospace; font-size: 0.75rem; }
+    .log-text    { background: #1a1d2e; border-color: #475569; color: #cbd5e1; }
+    .log-error   { background: #1a0f0f; border-color: #f87171; color: #fca5a5; }
+    .log-tool-error { background: #1a1210; border-color: #f97316; color: #fdba74; font-size: 0.75rem; }
+
+    .tool-name {
+      font-weight: 700; font-size: 0.68rem;
+      opacity: 0.6; text-transform: uppercase; margin-bottom: 1px;
+    }
+
+    #log::-webkit-scrollbar { width: 4px; }
+    #log::-webkit-scrollbar-track { background: transparent; }
+    #log::-webkit-scrollbar-thumb { background: #2d3148; border-radius: 4px; }
+
+    .empty-state { color: #2d3148; text-align: center; padding: 40px 20px; font-size: 0.85rem; }
+
+    .hint {
+      font-size: 0.72rem; color: #475569;
+      padding: 8px 16px; border-top: 1px solid #1e293b;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🌐 Browser RPA</h1>
+  <span id="status-badge" class="badge badge-idle">IDLE</span>
+</header>
+
+<div class="layout">
+
+  <!-- Preview -->
+  <div class="preview-panel">
+    <div class="panel-header">🖥️ Visualização — screenshot (imagem) ou snapshot (estrutura da página)</div>
+    <div class="preview-body">
+      <div class="no-preview" id="no-preview">Screenshots aparecerão aqui durante a automação</div>
+      <img id="screenshot" style="display:none" />
+      <div id="snapshot-view"></div>
+      <div id="thinking-overlay" class="thinking-overlay">
+        <div class="spinner"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Painel lateral -->
+  <div class="side-panel">
+    <div class="controls">
+      <label>Objetivo da automação</label>
+      <textarea id="objetivo" placeholder="Descreva o que o agente deve fazer no browser...
+
+Ex: Acesse youtube.com, pesquise por 'lofi hip hop', abra o primeiro vídeo e copie o título.
+
+Ex: Abra o GitHub, vá em trending repositories e me diga os 3 mais populares de hoje."></textarea>
+
+      <div class="btn-group">
+        <button id="btn-start" onclick="start()">▶ Iniciar</button>
+        <button id="btn-pause" onclick="pause()" disabled>⏸ Pausar</button>
+        <button id="btn-stop"  onclick="stop()"  disabled>⏹ Parar</button>
+      </div>
+    </div>
+
+    <div class="log-header">
+      Atividade
+      <button class="log-clear" onclick="clearLog()">limpar</button>
+    </div>
+    <div id="log">
+      <div class="empty-state">Nenhuma atividade ainda.</div>
+    </div>
+
+    <div class="hint">
+      💡 Usa <strong>Playwright MCP</strong> — clica por texto/seletor, não por coordenadas.
+    </div>
+  </div>
+</div>
+
+<script>
+  let ws = null;
+  let logEmpty = true;
+
+  function connectWS() {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
+    ws.onclose = () => setTimeout(connectWS, 2000);
+  }
+  connectWS();
+
+  function handleMessage(msg) {
+    switch (msg.type) {
+      case 'screenshot':
+        showScreenshot(msg.data);
+        hideThinking();
+        break;
+
+      case 'snapshot':
+        showSnapshot(msg.text);
+        hideThinking();
+        break;
+
+      case 'tool':
+        showThinking();
+        addLog('tool', `<div class="tool-name">${msg.tool}</div>${msg.description}`);
+        break;
+
+      case 'tool_error':
+        hideThinking();
+        addLog('tool-error', `<div class="tool-name">⚠ ${msg.tool}</div>${msg.error}`);
+        break;
+
+      case 'text':
+        hideThinking();
+        addLog('text', msg.text);
+        break;
+
+      case 'status':
+        setStatus(msg.status, msg.message);
+        addLog('status', msg.message);
+        if (['done', 'stopped', 'error'].includes(msg.status)) {
+          setControls(false);
+          hideThinking();
+        }
+        break;
+
+      case 'error':
+        hideThinking();
+        addLog('error', '❌ ' + msg.message);
+        setStatus('error', 'Erro');
+        setControls(false);
+        break;
+    }
+  }
+
+  function showScreenshot(data) {
+    const img = document.getElementById('screenshot');
+    img.src = 'data:image/png;base64,' + data;
+    img.style.display = 'block';
+    document.getElementById('snapshot-view').style.display = 'none';
+    document.getElementById('no-preview').style.display = 'none';
+  }
+
+  function showSnapshot(text) {
+    // Só mostra snapshot se não tiver screenshot
+    const img = document.getElementById('screenshot');
+    if (img.style.display === 'block') return;
+    const view = document.getElementById('snapshot-view');
+    view.textContent = text;
+    view.style.display = 'block';
+    document.getElementById('no-preview').style.display = 'none';
+  }
+
+  function addLog(type, html) {
+    const log = document.getElementById('log');
+    if (logEmpty) { log.innerHTML = ''; logEmpty = false; }
+    const el = document.createElement('div');
+    el.className = `log-entry log-${type}`;
+    el.innerHTML = html;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function clearLog() {
+    document.getElementById('log').innerHTML = '<div class="empty-state">Nenhuma atividade ainda.</div>';
+    logEmpty = true;
+  }
+
+  function showThinking() { document.getElementById('thinking-overlay').classList.add('visible'); }
+  function hideThinking()  { document.getElementById('thinking-overlay').classList.remove('visible'); }
+
+  function setStatus(status, message) {
+    const badge = document.getElementById('status-badge');
+    const labels = { running:'RODANDO', paused:'PAUSADO', done:'CONCLUÍDO', error:'ERRO', stopped:'PARADO', idle:'IDLE' };
+    badge.textContent = labels[status] || status.toUpperCase();
+    badge.className = `badge badge-${status}`;
+  }
+
+  function setControls(running) {
+    document.getElementById('btn-start').disabled = running;
+    document.getElementById('btn-pause').disabled = !running;
+    document.getElementById('btn-stop').disabled = !running;
+    document.getElementById('btn-pause').textContent = '⏸ Pausar';
+  }
+
+  async function start() {
+    const objetivo = document.getElementById('objetivo').value.trim();
+    if (!objetivo) { alert('Defina um objetivo!'); return; }
+    clearLog();
+    setStatus('running', '');
+    setControls(true);
+    const r = await fetch('/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ objetivo })
+    });
+    const data = await r.json();
+    if (!data.ok) { addLog('error', data.message); setControls(false); }
+  }
+
+  async function pause() {
+    const r = await fetch('/pause', { method: 'POST' });
+    const data = await r.json();
+    document.getElementById('btn-pause').textContent = data.paused ? '▶ Retomar' : '⏸ Pausar';
+    setStatus(data.paused ? 'paused' : 'running', '');
+  }
+
+  async function stop() {
+    await fetch('/stop', { method: 'POST' });
+    setStatus('stopped', 'Parando...');
+  }
+</script>
+</body>
+</html>
